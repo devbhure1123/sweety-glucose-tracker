@@ -141,4 +141,31 @@ router.post("/reset-password",async(req,res)=>{
  }
 });
 
+
+router.post("/resend-signup-otp", async (req, res) => {
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    if (!email) return res.status(400).json({ message: "Email is required." });
+
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) return res.status(404).json({ message: "Account not found." });
+    if (user.isVerified) return res.status(400).json({ message: "Email already verified. Please login." });
+
+    const code = otp();
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        signupOtp: hash(code),
+        signupOtpExpiry: new Date(Date.now() + 600000)
+      }
+    });
+
+    await mail(email, code, "Verify your Sweety account");
+    return res.json({ message: "A new OTP has been sent to your email." });
+  } catch (error) {
+    console.error("RESEND OTP ERROR:", error);
+    return res.status(500).json({ message: "Unable to resend OTP." });
+  }
+});
+
 export default router;
