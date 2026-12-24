@@ -1,0 +1,39 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id        String           @id @default(uuid())
+  name      String
+  email     String           @unique
+  password  String
+  readings  GlucoseReading[]
+  resetToken       String?   @unique
+  resetTokenExpiry DateTime?
+  isVerified       Boolean   @default(false)
+  signupOtp        String?
+  signupOtpExpiry  DateTime?
+  resetOtp         String?
+  resetOtpExpiry   DateTime?
+  createdAt        DateTime  @default(now())
+}
+
+model GlucoseReading {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime @db.Date
+  slot      String
+  value     Int
+  createdAt DateTime @default(now())
+
+  @@unique([userId, date, slot])
+  @@index([userId, date])
+}

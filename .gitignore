@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env
+**/.env
+backups/
+*.dump
+server/generated/
+
+server/.env
+server/.env.save
+*.dump
+backups/
+server/generated/
+**/*.backup
+**/*.pre-bento
