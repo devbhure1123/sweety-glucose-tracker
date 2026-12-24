@@ -8,7 +8,7 @@
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "seed": "node prisma/seed.js",
-    "test:api": "node tests/create-test-user.js && node tests/api-validation.js"
+    "test:api": "node tests/run-api-tests.js"
   },
   "keywords": [],
   "author": "",
