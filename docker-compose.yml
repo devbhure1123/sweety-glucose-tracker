@@ -23,6 +23,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in root .env}
       PORT: 5000
       CLIENT_URL: http://localhost:8080
+      BREVO_API_KEY: ${BREVO_API_KEY:?Set BREVO_API_KEY in root .env}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:?Set BREVO_SENDER_EMAIL in root .env}
     depends_on:
       db:
         condition: service_healthy

@@ -410,6 +410,7 @@ function Auth({ onLogin }) {
     e.preventDefault()
     setError('')
     setMessage('')
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError('Please enter a valid email address.')
     if (mode === 'signup' && password !== confirm) return setError('Passwords do not match.')
     if (password && password.length < 8) return setError('Password must be at least 8 characters.')
     if ((mode === 'verify' || mode === 'reset') && !/^\d{6}$/.test(otp)) return setError('Enter the 6-digit OTP.')

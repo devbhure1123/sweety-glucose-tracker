@@ -96,8 +96,10 @@ router.post("/login",async(req,res)=>{
   }).parse(req.body);
 
   const u=await prisma.user.findUnique({where:{email:d.email}});
-  if(!u||!await bcrypt.compare(d.password,u.password))
-   return res.status(401).json({message:"Invalid email or password."});
+  if(!u)
+   return res.status(404).json({message:"No account found with this email. Please sign up."});
+  if(!await bcrypt.compare(d.password,u.password))
+   return res.status(401).json({message:"Incorrect password. Please try again."});
 
   if(!u.isVerified)
    return res.status(403).json({message:"Please verify your email first."});
