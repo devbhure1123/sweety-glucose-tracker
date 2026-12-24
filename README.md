@@ -58,6 +58,6 @@ See root `.env.example` and `client/.env.example`.
 - Email verification and password reset require valid Brevo API credentials.
 
 ## Future Improvements
-- Integration tests against a live database.
+- Expand integration test coverage for edge cases and automated CI runs.
 - More detailed accessibility and responsive UI testing.
 - Optional doctor role and scheduled background notifications.
