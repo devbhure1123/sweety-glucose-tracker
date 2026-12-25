@@ -4,11 +4,10 @@ import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 import { z } from "zod";
 import { PrismaClient } from "../../generated/prisma/client.ts";
-import * as Brevo from "@getbrevo/brevo";
+import authMiddleware from "../middleware/auth.js";
 
 const router = Router();
 const prisma = new PrismaClient();
-const api = new Brevo.BrevoClient({apiKey:process.env.BREVO_API_KEY});
 
 const safe = u => ({id:u.id,name:u.name,email:u.email});
 const token = u => jwt.sign({id:u.id,email:u.email},process.env.JWT_SECRET,{expiresIn:"7d"});
@@ -110,6 +109,54 @@ router.post("/login",async(req,res)=>{
  }
 });
 
+
+
+
+router.put("/profile", authMiddleware, async (req, res) => {
+  try {
+    const d = z.object({
+      name: z.string().trim().min(2).max(60),
+      email: z.string().trim().email().transform(v => v.toLowerCase())
+    }).parse(req.body);
+
+    const existing = await prisma.user.findUnique({ where: { email: d.email } });
+    if (existing && existing.id !== req.user.id)
+      return res.status(409).json({ message: "Email is already registered to another account." });
+
+    const updated = await prisma.user.update({
+      where: { id: req.user.id },
+      data: d
+    });
+
+    res.json({ message: "Profile updated successfully.", user: safe(updated) });
+  } catch (e) {
+    console.error("PROFILE UPDATE ERROR:", e);
+    res.status(e.name === "ZodError" ? 400 : 500).json({ message: "Profile update failed." });
+  }
+});
+
+router.post("/change-password", authMiddleware, async (req, res) => {
+  try {
+    const d = z.object({
+      currentPassword: z.string().min(1),
+      newPassword: z.string().min(8).max(72)
+    }).parse(req.body);
+
+    const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+    if (!user || !await bcrypt.compare(d.currentPassword, user.password)) {
+      return res.status(401).json({ message: "Current password is incorrect." });
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { password: await bcrypt.hash(d.newPassword, 12) }
+    });
+
+    res.json({ message: "Password changed successfully." });
+  } catch (e) {
+    res.status(e.name === "ZodError" ? 400 : 500).json({ message: "Password change failed." });
+  }
+});
 
 router.post("/reset-password",async(req,res)=>{
  try{

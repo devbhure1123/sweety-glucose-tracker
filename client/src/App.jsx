@@ -1,3 +1,4 @@
+import './App.css';
 import { useState, useEffect } from 'react'
 import './App.css'
 
@@ -13,6 +14,12 @@ function Dashboard({ user, onLogout }) {
   }
 
   const [active, setActive] = useState('Overview')
+  const [profileUser, setProfileUser] = useState(user)
+  const [profileName, setProfileName] = useState(profileUser.name || '')
+  const [profileEmail, setProfileEmail] = useState(profileUser.email || '')
+  const [profileSaving, setProfileSaving] = useState(false)
+  const [profileError, setProfileError] = useState('')
+  const [profileSuccess, setProfileSuccess] = useState('')
   const [reminders, setReminders] = useState(localStorage.getItem('sweety_reminders') === 'true')
   const [reminderTime, setReminderTime] = useState(localStorage.getItem('sweety_reminder_time') || '08:00')
   const [theme, setTheme] = useState(localStorage.getItem('sweety_theme') || 'light')
@@ -36,7 +43,13 @@ function Dashboard({ user, onLogout }) {
   }
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
-  const initials = (user.name || user.email || 'U').trim().split(/\\s+/).map(v => v[0]).join('').slice(0, 2).toUpperCase()
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [passwordSaving, setPasswordSaving] = useState(false)
+  const [passwordError, setPasswordError] = useState('')
+  const [passwordSuccess, setPasswordSuccess] = useState('')
+  const initials = (profileUser.name || profileUser.email || 'U').trim().split(/\\s+/).map(v => v[0]).join('').slice(0, 2).toUpperCase()
   const [reportPeriod, setReportPeriod] = useState('mtd')
   const [reportDate, setReportDate] = useState(new Date().toLocaleDateString('en-CA'))
   const [readingSearch, setReadingSearch] = useState('')
@@ -54,6 +67,62 @@ function Dashboard({ user, onLogout }) {
   const [readings, setReadings] = useState([])
   const [loadingReadings, setLoadingReadings] = useState(true)
   const [readingError, setReadingError] = useState('')
+
+  async function changePassword(e) {
+    e.preventDefault()
+    setPasswordError('')
+    setPasswordSuccess('')
+    if (newPassword.length < 8) return setPasswordError('New password must be at least 8 characters.')
+    if (newPassword !== confirmPassword) return setPasswordError('New passwords do not match.')
+    setPasswordSaving(true)
+    try {
+      const token = localStorage.getItem('sweety_token') || sessionStorage.getItem('sweety_token')
+      const res = await fetch(`${API}/auth/change-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ currentPassword, newPassword })
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.message || 'Password change failed.')
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setPasswordSuccess('Password changed successfully.')
+    } catch (err) {
+      setPasswordError(err.message)
+    } finally {
+      setPasswordSaving(false)
+    }
+  }
+
+  async function saveProfile(e) {
+    e.preventDefault()
+    setProfileError('')
+    setProfileSuccess('')
+    setProfileSaving(true)
+    try {
+      const token = localStorage.getItem('sweety_token') || sessionStorage.getItem('sweety_token')
+      const res = await fetch(`${API}/auth/profile`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name: profileName.trim(), email: profileEmail.trim() })
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.message || 'Profile update failed.')
+      const updated = data.user
+      setProfileUser(updated)
+      setProfileName(updated.name)
+      setProfileEmail(updated.email)
+      localStorage.setItem('sweety_user', JSON.stringify(updated))
+      sessionStorage.setItem('sweety_user', JSON.stringify(updated))
+      setProfileSuccess('Profile updated successfully.')
+      showToast('Profile saved successfully!')
+    } catch (err) {
+      setProfileError(err.message)
+    } finally {
+      setProfileSaving(false)
+    }
+  }
 
   async function loadReadings() {
     try {
@@ -121,55 +190,41 @@ function Dashboard({ user, onLogout }) {
   const reportHighest = reportValues.length ? Math.max(...reportValues) : '--'
   const reportLowest = reportValues.length ? Math.min(...reportValues) : '--'
 
-  function downloadReport() {
-    const values = reportReadings.map(r => r.value)
-    const avg = values.length ? (values.reduce((a, b) => a + b, 0) / values.length).toFixed(1) : '--'
-    const ranges = [
-      ['Very High', values.filter(v => v > 250).length, '#dca928'],
-      ['High', values.filter(v => v > 180 && v <= 250).length, '#f1d52b'],
-      ['Target Range', values.filter(v => v >= 70 && v <= 180).length, '#36994c'],
-      ['Low', values.filter(v => v >= 40 && v < 70).length, '#bd4444']
-    ]
-    const days = [...new Set(reportReadings.map(r => r.date.slice(0, 10)))].sort()
-    const daily = days.map(d => {
-      const list = reportReadings.filter(r => r.date.slice(0, 10) === d)
-      return { date: d, avg: (list.reduce((a, r) => a + r.value, 0) / list.length).toFixed(1) }
-    })
-    const rows = reportReadings.map(r => `<tr><td>${r.date.slice(0,10)}</td><td>${r.slot}</td><td>${r.value} mg/dL</td><td>${r.value >= 70 && r.value <= 180 ? 'In Range' : r.value < 70 ? 'Low' : 'High'}</td></tr>`).join('')
-    const rangeRows = ranges.map(([name, count, color]) => `<div class="range-row"><span><i style="background:${color}"></i>${name}</span><b>${values.length ? Math.round(count / values.length * 100) : 0}% (${count})</b></div>`).join('')
-    const chart = daily.map((d, i) => `<div class="bar-item"><span>${d.avg}</span><div class="bar" style="height:${Math.max(8, Number(d.avg) / 300 * 130)}px"></div><small>${d.date.slice(5)}</small></div>`).join('')
-    const period = reportPeriod === 'day' ? reportDate : reportPeriod === 'mtd' ? `${selectedMonth}-01 to ${reportDate}` : `${previousMonth}-01 to ${previousMonthDate.getFullYear()}-${String(previousMonthDate.getMonth() + 1).padStart(2, '0')}-${String(previousMonthDate.getDate()).padStart(2, '0')}`
-    const win = window.open('', '_blank')
-    if (!win) return showToast('Please allow popups to download your report.', 'error')
-    win.document.write(`<!DOCTYPE html><html><head><title>Sweety Glucose Report</title><style>
-      *{box-sizing:border-box}body{font:14px Arial;color:#23334b;margin:0;background:#f3f6fa;padding:32px}
-      .page{max-width:1000px;margin:auto;background:white;padding:34px;border-radius:16px}
-      header{display:flex;justify-content:space-between;border-bottom:2px solid #e6edf4;padding-bottom:20px}
-      h1{margin:4px 0;color:#176b75;font-size:28px}.muted{color:#718096}
-      .tag{color:#176b75;font-weight:bold;letter-spacing:2px;font-size:12px}
-      .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:24px 0}
-      .card{border:1px solid #e3eaf1;border-radius:12px;padding:18px}.card small{color:#718096}
-      .value{font-size:25px;font-weight:bold;margin:12px 0;color:#183b56}
-      h2{font-size:17px;margin:28px 0 14px}
-      .columns{display:grid;grid-template-columns:1fr 1fr;gap:24px}
-      .range-row{display:flex;justify-content:space-between;border-bottom:1px solid #edf1f5;padding:13px 0}
-      .range-row i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:10px}
-      .chart{height:190px;display:flex;align-items:end;gap:12px;border-bottom:1px solid #ccd6e0;padding:15px 5px}
-      .bar-item{flex:1;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:end;gap:5px}
-      .bar{width:75%;background:linear-gradient(#36a7a0,#176b75);border-radius:5px 5px 0 0}
-      table{width:100%;border-collapse:collapse;margin-top:12px}th{background:#176b75;color:white;text-align:left}
-      td,th{padding:12px;border-bottom:1px solid #e5ebf1}tr:nth-child(even){background:#f7fafc}
-      @media print{body{padding:0;background:white}.page{padding:20px;border-radius:0}}
-    </style></head><body><main class="page">
-      <header><div><div class="tag">SWEETY · GLUCOSE INSIGHTS</div><h1>Glucose Health Report</h1><p class="muted">Personal glucose measurement summary</p></div><div><b>REPORT PERIOD</b><p>${period}</p><small>${reportReadings.length} readings</small></div></header>
-      <section class="cards"><div class="card"><small>Average Glucose</small><div class="value">${avg}</div><small>mg/dL</small></div><div class="card"><small>Highest Reading</small><div class="value">${reportHighest}</div><small>mg/dL</small></div><div class="card"><small>Lowest Reading</small><div class="value">${reportLowest}</div><small>mg/dL</small></div><div class="card"><small>In Target Range</small><div class="value">${inRange(reportReadings)}%</div><small>70–180 mg/dL</small></div></section>
-      <div class="columns"><section><h2>Glucose Statistics & Ranges</h2><p class="muted">Reading distribution by glucose range</p>${rangeRows}</section><section><h2>Daily Patterns</h2><p class="muted">Daily average glucose · mg/dL</p><div class="chart">${chart || '<p>No readings in this period.</p>'}</div></section></div>
-      <h2>Reading History</h2><table><thead><tr><th>Date</th><th>Reading Slot</th><th>Glucose</th><th>Status</th></tr></thead><tbody>${rows || '<tr><td colspan="4">No readings for this period.</td></tr>'}</tbody></table>
-      <p class="muted" style="margin-top:28px;font-size:11px">This report summarizes recorded glucose measurements and is not a medical diagnosis.</p>
-    </main><script>window.onload=()=>window.print()</script></body></html>`)
-    win.document.close()
-  }
+  async function downloadReport() {
+    try {
+      const { jsPDF } = await import('jspdf')
+      const module = await import('jspdf-autotable')
+      const autoTable = module.default
+      const doc = new jsPDF()
+      const rows = filteredReadings || readings
+      const values = rows.map(r => Number(r.value)).filter(Number.isFinite)
+      const avg = values.length ? Math.round(values.reduce((a,b) => a+b, 0) / values.length) : 0
 
+      doc.setFontSize(20)
+      doc.text('Sweety - Blood Glucose Report', 14, 20)
+      doc.setFontSize(10)
+      doc.text(`Generated: ${new Date().toLocaleDateString()}`, 14, 28)
+      doc.text(`Total: ${values.length} | Average: ${avg} mg/dL`, 14, 36)
+
+      autoTable(doc, {
+        startY: 43,
+        head: [['Date', 'Time Slot', 'Glucose (mg/dL)', 'Status']],
+        body: rows.map(r => [
+          r.date || r.readingDate || '-',
+          r.slot || r.timeSlot || '-',
+          String(r.value ?? '-'),
+          Number(r.value) < 70 ? 'Low' : Number(r.value) > 180 ? 'High' : 'In Range'
+        ]),
+        headStyles: { fillColor: [15, 118, 110] }
+      })
+
+      doc.save(`Sweety-Glucose-Report-${new Date().toISOString().slice(0,10)}.pdf`)
+      showToast('PDF downloaded successfully')
+    } catch (err) {
+      console.error(err)
+      showToast('PDF download failed')
+    }
+  }
 
   function exportReadingsCSV() {
     const headers = ['Date', 'Reading Slot', 'Glucose (mg/dL)', 'Status']
@@ -255,68 +310,60 @@ function Dashboard({ user, onLogout }) {
       <aside className="sidebar">
         <div className="brand"><span className="brand-icon">✚</span> Sweety<span className="brand-dot">.</span></div>
         <p className="nav-label">MENU</p>
-        {['Overview', 'My Readings', 'Reports', 'Settings'].map(item => (
+        {['Overview', 'My Readings', 'Reports', 'Profile', 'Settings'].map(item => (
           <button key={item} className={`nav-item ${active === item ? 'active' : ''}`} onClick={() => setActive(item)}>
-            <span>{item === 'Overview' ? '▦' : item === 'My Readings' ? '◷' : item === 'Reports' ? '▤' : '⚙'}</span>{item}
+            <span>{item === 'Overview' ? '▦' : item === 'My Readings' ? '◷' : item === 'Reports' ? '▤' : item === 'Profile' ? '◉' : '⚙'}</span>{item}
           </button>
         ))}
         <div className="sidebar-bottom">
           <div className="help-card"><span>💙</span><strong>Stay on track!</strong><p>Small steps lead to healthier days.</p></div>
-          <div className="profile account-menu">
-            <div className="avatar">{initials}</div>
-            <div className="account-info">
-              <strong>{user.name}</strong>
-              <small>{user.email}</small>
-              <button className="logout-link" onClick={() => setShowLogoutConfirm(true)}>Logout</button>
-            </div>
-          </div>
+          <button className="sidebar-account-btn" onClick={() => setShowLogoutConfirm(true)} title="Logout">
+            <span className="avatar">{initials}</span>
+            <span className="account-info">
+              <strong>{profileUser.name}</strong>
+              <small>{profileUser.email}</small>
+              <span className="account-action">Logout</span>
+            </span>
+          </button>
         </div>
       </aside>
 
       <main className="main-content">
-        <header className="topbar"><div><span className="breadcrumb">Pages / </span><strong>{active}</strong></div><div className="top-actions"><span className="date-chip">◷ &nbsp; {new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</span><div className="avatar">{initials}</div></div></header>
-        {active === 'Settings' && <section className="settings-page">
-  <div className="welcome"><div><p className="eyebrow">PREFERENCES</p><h1>Settings</h1><p className="subheading">Personalize your Sweety experience.</p></div></div>
-
-  <div className="settings-card">
-    <h3>My Profile</h3>
-    <div className="settings-account"><div className="avatar">{initials}</div><div><strong>{user.name}</strong><p>{user.email}</p><small>Personal Account</small></div></div>
+        <header className="topbar"><div><span className="breadcrumb">Pages / </span><strong>{active}</strong></div><div className="top-actions"><span className="date-chip">◷ &nbsp; {new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</span><button className="header-profile-btn" title="Open Profile" onClick={() => setActive("Profile")}><span className="avatar">{initials}</span><span className="header-profile-name">{profileUser.name.split(" ")[0]}</span></button></div></header>
+        {active === 'Profile' && <section className="settings-page">
+  <div className="welcome">
+    <div><p className="eyebrow">ACCOUNT DETAILS</p><h1>My Profile</h1><p className="subheading">Manage your name and email address.</p></div>
   </div>
-
-  <div className="settings-card">
-    <h3>Glucose Preferences</h3>
-    <p>Your default target range is 70–180 mg/dL.</p>
-    <p>Daily reading goal: 4 readings</p>
+  <div className="settings-card password-settings-card">
+    <h3>Profile Information</h3>
+    <p>Update the personal details associated with your Sweety account.</p>
+    <form className="password-change-form" onSubmit={saveProfile}>
+      <label>Full Name<input type="text" autoComplete="name" minLength="2" maxLength="60" value={profileName} onChange={e => setProfileName(e.target.value)} required /></label>
+      <label>Email Address<input type="email" autoComplete="email" value={profileEmail} onChange={e => setProfileEmail(e.target.value)} required /></label>
+      {profileError && <div className="auth-error">{profileError}</div>}
+      {profileSuccess && <div className="password-success">{profileSuccess}</div>}
+      <button className="primary-btn" type="submit" disabled={profileSaving}>{profileSaving ? 'Saving…' : 'Save Profile'}</button>
+    </form>
   </div>
-
-  <div className="settings-card">
-    <h3>Reminders</h3>
-    <label className="settings-toggle"><span>Daily reading reminder</span><input type="checkbox" checked={reminders} onChange={e => setReminders(e.target.checked)} /></label>
-    <div className="settings-field"><label>Reminder time</label><input type="time" value={reminderTime} onChange={e => setReminderTime(e.target.value)} disabled={!reminders}/></div>
-    <small>Reminder preference is saved in this browser; notifications are not sent yet.</small>
-  </div>
-
-  <div className="settings-card">
-    <h3>Appearance</h3>
-    <div className="settings-field"><label>Theme</label><select value={theme} onChange={e => setTheme(e.target.value)}><option value="light">Light</option><option value="dark">Dark preference</option></select></div>
-    <small>Theme preference is saved; dark theme styling can be added separately.</small>
-  </div>
-
-  <div className="settings-card">
-    <h3>Data Management</h3>
-    <p>Download a copy of your glucose readings as a CSV file.</p>
-    <button className="primary-btn" onClick={exportReadings}>↓ Export Readings CSV</button>
-  </div>
-
-  <div className="settings-card">
-    <h3>About Sweety</h3>
-    <p>Blood Glucose Tracker · Version 1.0</p>
-    <small>Track your readings, understand your trends, and build healthier habits.</small>
-  </div>
-
-  <button className="primary-btn" onClick={savePreferences}>Save Preferences</button>
 </section>}
-{active === 'Overview' && <section className="welcome"><div><p className="eyebrow">{new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }).toUpperCase()}</p><h1>{greeting}, {user.name.split(" ")[0]} <span>👋</span></h1><p className="subheading">Here's how your glucose health is looking today.</p></div><button className="primary-btn" onClick={() => setShowModal(true)}>＋ Add Reading</button></section>}
+        {active === 'Settings' && <section className="settings-page">
+  <div className="welcome">
+    <div><p className="eyebrow">ACCOUNT SECURITY</p><h1>Settings</h1><p className="subheading">Manage your account password securely.</p></div>
+  </div>
+  <div className="settings-card password-settings-card">
+    <h3>Change Password</h3>
+    <p>Choose a strong password with at least 8 characters.</p>
+    <form className="password-change-form" onSubmit={changePassword}>
+      <label>Current Password<input type="password" autoComplete="current-password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} required /></label>
+      <label>New Password<input type="password" autoComplete="new-password" minLength="8" value={newPassword} onChange={e => setNewPassword(e.target.value)} required /></label>
+      <label>Confirm New Password<input type="password" autoComplete="new-password" minLength="8" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required /></label>
+      {passwordError && <div className="auth-error">{passwordError}</div>}
+      {passwordSuccess && <div className="password-success">{passwordSuccess}</div>}
+      <button className="primary-btn" type="submit" disabled={passwordSaving}>{passwordSaving ? 'Updating…' : 'Update Password'}</button>
+    </form>
+  </div>
+</section>}
+{active === 'Overview' && <section className="welcome"><div><p className="eyebrow">{new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }).toUpperCase()}</p><h1>{greeting}, {profileUser.name.split(" ")[0]} <span>👋</span></h1><p className="subheading">Here's how your glucose health is looking today.</p></div><button className="primary-btn" onClick={() => setShowModal(true)}>＋ Add Reading</button></section>}
 
 
         {active === 'Reports' && <section className="reports-page">

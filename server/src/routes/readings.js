@@ -47,7 +47,8 @@ router.get("/", async (req, res) => {
     res.set("X-Page", String(page));
     res.set("X-Limit", String(limit));
     res.json(readings);
-  } catch {
+  } catch (err) {
+    console.error("GET /api/readings ERROR:", err);
     res.status(500).json({ message: "Could not fetch readings." });
   }
 });

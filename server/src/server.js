@@ -1,10 +1,9 @@
 import express from "express";
 import cors from "cors";
-import dotenv from "dotenv";
+import "dotenv/config";
 import authRoutes from "./routes/auth.js";
 import readingRoutes from "./routes/readings.js";
 
-dotenv.config();
 
 const app = express();
 
